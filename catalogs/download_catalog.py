@@ -1,4 +1,4 @@
-"""Download capability catalog for irradpy2 1.0.3."""
+"""Download capability catalog for irradpy2 1.1.0."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from core.exceptions import UnsupportedModeError, UnsupportedSourceError
 SOURCE_ALIASES = {
     "bsrn": "bsrn",
     "midc": "midc",
-    "sauran": "sauran",
     "solrad": "solrad",
     "srml": "srml",
     "surfrad": "surfrad",
@@ -45,16 +44,6 @@ DOWNLOAD_CATALOG: dict[str, dict[str, Any]] = {
         "required_credentials": [],
         "allowed_extra_arguments": [],
         "description": "NREL MIDC solar and meteorological observations.",
-    },
-    "sauran": {
-        "display_name": "SAURAN",
-        "category": "ground",
-        "tool_name": "download_sauran_tool",
-        "required_parameters": ["site", "start", "end"],
-        "optional_parameters": ["save_path"],
-        "required_credentials": [],
-        "allowed_extra_arguments": [],
-        "description": "SAURAN ground-based solar radiation observations.",
     },
     "solrad": {
         "display_name": "SOLRAD",

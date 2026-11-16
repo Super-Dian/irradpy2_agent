@@ -6,7 +6,6 @@ from .download_tools import (
     download_era5_tool,
     download_merra2_tool,
     download_midc_tool,
-    download_sauran_tool,
     download_solrad_tool,
     download_srml_tool,
     download_surfrad_tool,
@@ -16,7 +15,6 @@ from .data_tool import resolve_time_resolution, resample_timeseries
 __all__ = [
     "download_bsrn_tool",
     "download_midc_tool",
-    "download_sauran_tool",
     "download_solrad_tool",
     "download_srml_tool",
     "download_surfrad_tool",

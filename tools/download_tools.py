@@ -1,4 +1,4 @@
-"""Deterministic wrappers around irradpy2 1.0.3 download functions."""
+"""Deterministic wrappers around irradpy2 1.1.0 download functions."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from irradpy2.getgridded import download_cams, download_era5, download_merra2
 from irradpy2.getirrad import (
     download_bsrn,
     download_midc,
-    download_sauran,
     download_solrad,
     download_srml,
     download_surfrad,
@@ -177,15 +176,6 @@ def download_midc_tool(request: DownloadRequest) -> DownloadResult:
 
     _verify_file(path)
     return _success(request, "download_midc", [path])
-
-
-def download_sauran_tool(request: DownloadRequest) -> DownloadResult:
-    """Download SAURAN observations."""
-    path = _resolve_file_path(request)
-    download_sauran(site=request.site, start=request.start, end=request.end, save_path=str(path))
-
-    _verify_file(path)
-    return _success(request, "download_sauran", [path])
 
 
 def download_solrad_tool(request: DownloadRequest) -> DownloadResult:

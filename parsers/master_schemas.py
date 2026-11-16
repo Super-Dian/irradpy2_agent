@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from core.schemas import DownloadRequest
 
 
-DownloadSource = Literal["bsrn", "midc", "sauran", "solrad", "srml", "surfrad", "merra2", "era5", "cams"]
+DownloadSource = Literal["bsrn", "midc", "solrad", "srml", "surfrad", "merra2", "era5", "cams"]
 DownloadMode = Literal["point", "area"]
 ApplicationStage = Literal["clear_sky", "csd", "separation", "forecast"]
 SeparationGHISource = Literal["observed", "forecast", "both"]

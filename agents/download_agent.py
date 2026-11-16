@@ -1,4 +1,4 @@
-"""Structured Download Agent for irradpy2 1.0.3."""
+"""Structured Download Agent for irradpy2 1.1.0."""
 
 from __future__ import annotations
 

@@ -10,7 +10,6 @@ from tools import (
     download_era5_tool,
     download_merra2_tool,
     download_midc_tool,
-    download_sauran_tool,
     download_solrad_tool,
     download_srml_tool,
     download_surfrad_tool,
@@ -26,7 +25,6 @@ DownloadTool = Callable[[DownloadRequest], DownloadResult]
 DOWNLOAD_TOOL_REGISTRY: dict[str, DownloadTool] = {
     "download_bsrn_tool": download_bsrn_tool,
     "download_midc_tool": download_midc_tool,
-    "download_sauran_tool": download_sauran_tool,
     "download_solrad_tool": download_solrad_tool,
     "download_srml_tool": download_srml_tool,
     "download_surfrad_tool": download_surfrad_tool,

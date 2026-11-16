@@ -1,4 +1,4 @@
-irradpy2==1.0.8
+irradpy2==1.1.0
 pydantic>=2.7,<3
 python-dotenv>=1.0,<2
 openai>=1.66,<3

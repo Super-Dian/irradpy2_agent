@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 
 BASE_DIR: Final[Path] = Path(__file__).resolve().parent
-SUPPORTED_IRRADPY2_VERSION: Final[str] = "1.0.8"
+SUPPORTED_IRRADPY2_VERSION: Final[str] = "1.1.0"
 
 load_dotenv(BASE_DIR / ".env")
 

@@ -11,12 +11,12 @@ Use Python 3.10 or later. Open a terminal in the project folder containing
 `main.py`, then install **irradpy2** and the remaining dependencies:
 
 ```bash
-python -m pip install "irradpy2==1.0.8"
+python -m pip install "irradpy2==1.1.0"
 python -m pip install -r requirements.txt
 ```
 
 Keep irradpy2 and IrradAgent in the same Python environment. This project is
-configured for irradpy2 1.0.8.
+configured for irradpy2 1.1.0.
 
 ## 2. Configure the API
 
@@ -110,7 +110,7 @@ credential fields may be empty or omitted:
 | MERRA-2 | `EARTHDATA_USERNAME` / `EARTHDATA_PASSWORD`, or `MERRA2_USERNAME` / `MERRA2_PASSWORD` |
 | ERA5 | `ERA5_API_URL`, `ERA5_API_KEY` |
 | CAMS | `CAMS_API_URL`, `CAMS_API_KEY` |
-| MIDC, SAURAN, SOLRAD, SRML, SURFRAD | No data-source credentials |
+| MIDC, SOLRAD, SRML, SURFRAD | No data-source credentials |
 
 For BSRN-only downloads, fill the LLM API settings and the BSRN pair; other
 accounts are not required. Some downstream models need additional atmospheric
@@ -118,5 +118,4 @@ inputs. Provide those data locally or configure their source; requesting
 automatic MERRA-2 downloads also requires MERRA-2 credentials.
 
 The output-path defaults normally need no changes. Keep `.env` private;
-use `.env.example` as the shareable template. See
-[configuration](docs/configuration.md) for details.
+use `.env.example` as the shareable template.
