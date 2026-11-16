@@ -1,6 +1,7 @@
 # IrradAgent
 
-IrradAgent provides a natural-language interface to **irradpy2**, the Python
+IrradAgent provides a natural-language interface to
+[**irradpy2**](https://github.com/Super-Dian/irradpy2), the Python
 library used for data downloads, clear-sky modeling, clear-sky detection,
 irradiance separation, and forecasting. The agent interprets requests and
 constructs workflows; **irradpy2 performs the scientific calculations**.
