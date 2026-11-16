@@ -99,7 +99,7 @@ Download rules:
 
 Existing-file rules:
 17. input_files contains existing CSV files explicitly supplied by the user.
-18. When the user gives an existing MIDC, MERRA-2, BSRN, SRML, SOLRAD, SURFRAD, CAMS, ERA5, SAURAN, or other supported CSV path, put it in input_files, not downloads.
+18. When the user gives an existing MIDC, MERRA-2, BSRN, SRML, SOLRAD, SURFRAD, CAMS, ERA5, or other supported CSV path, put it in input_files, not downloads.
 19. Each input file must contain source and path. Include site only when explicitly given.
 20. If the user explicitly says not to download data, downloads must be empty.
 
