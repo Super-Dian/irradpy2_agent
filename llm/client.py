@@ -96,6 +96,13 @@ class LLMClient:
                 "LLM_PROVIDER is openai_compatible."
             )
 
+        if self.provider == "openai" and self.base_url and self.base_url.rstrip("/") != "https://api.openai.com/v1":
+            raise LLMConfigurationError(
+                "LLM_PROVIDER=openai uses the official OpenAI endpoint. "
+                "Set LLM_BASE_URL=https://api.openai.com/v1 or leave it empty. "
+                "For DeepSeek, use LLM_PROVIDER=openai_compatible."
+            )
+
         if self.timeout <= 0:
             raise LLMConfigurationError(
                 "LLM_TIMEOUT must be greater than zero."
@@ -121,8 +128,11 @@ class LLMClient:
             "timeout": self.timeout,
         }
 
-        if self.base_url:
-            client_arguments["base_url"] = self.base_url
+        client_arguments["base_url"] = (
+            "https://api.openai.com/v1"
+            if self.provider == "openai"
+            else self.base_url
+        )
 
         try:
             return OpenAI(**client_arguments)
@@ -163,39 +173,12 @@ class LLMClient:
         user_prompt: str,
         response_model: type[ResponseModel],
     ) -> ResponseModel:
-        """Use OpenAI Responses API Structured Outputs."""
-        try:
-            response = self.client.responses.parse(
-                model=self.model,
-                instructions=system_prompt.strip(),
-                input=user_prompt.strip(),
-                text_format=response_model,
-                max_output_tokens=self.max_output_tokens,
-            )
-        except Exception as exc:
-            raise LLMRequestError(
-                f"OpenAI structured request failed: {exc}"
-            ) from exc
-
-        parsed = getattr(response, "output_parsed", None)
-
-        if parsed is None:
-            output_text = getattr(response, "output_text", "")
-
-            raise LLMRequestError(
-                "OpenAI returned no structured result. "
-                f"Raw output: {output_text!r}"
-            )
-
-        if isinstance(parsed, response_model):
-            return parsed
-
-        try:
-            return response_model.model_validate(parsed)
-        except ValidationError as exc:
-            raise LLMRequestError(
-                f"OpenAI response failed schema validation: {exc}"
-            ) from exc
+        """Use official Chat Completions with JSON and local schema validation."""
+        return self._parse_openai_compatible(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            response_model=response_model,
+        )
 
     def _parse_openai_compatible(
             self,
@@ -203,7 +186,7 @@ class LLMClient:
             user_prompt: str,
             response_model: type[ResponseModel],
     ) -> ResponseModel:
-        """Use JSON mode with retries and a final plain-text JSON fallback."""
+        """Use shared Chat Completions JSON parsing for both providers."""
         schema = json.dumps(
             response_model.model_json_schema(),
             ensure_ascii=False,
@@ -234,8 +217,12 @@ class LLMClient:
                             "content": user_prompt.strip(),
                         },
                     ],
-                    "max_tokens": self.max_output_tokens,
                 }
+
+                token_parameter = (
+                    "max_completion_tokens" if self.provider == "openai" else "max_tokens"
+                )
+                request_arguments[token_parameter] = self.max_output_tokens
 
                 if attempt < 2:
                     request_arguments["response_format"] = {
