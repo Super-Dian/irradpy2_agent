@@ -16,7 +16,9 @@ python -m pip install -r requirements.txt
 ```
 
 Keep irradpy2 and IrradAgent in the same Python environment. This project is
-configured for irradpy2 1.1.0.
+configured for irradpy2 1.1.0. `irradpy2` is available on
+[PyPI](https://pypi.org/project/irradpy2/); its source is at
+[github.com/Super-Dian/irradpy2](https://github.com/Super-Dian/irradpy2).
 
 ## 2. Configure the API
 
