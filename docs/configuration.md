@@ -2,7 +2,7 @@
 
 All settings are read from environment variables. `config.py` loads a `.env`
 file from the project root at import time (`python-dotenv`); create `.env`
-yourself — the repository does not currently ship a template. Relative paths
+from `.env.example` if it does not already exist. Relative paths
 in the variables below resolve against the project root.
 
 ## All variables at a glance
@@ -17,8 +17,8 @@ variables are required to run at all: `LLM_API_KEY` and `LLM_MODEL`.
 |---|---|---|---|
 | `LLM_API_KEY` | **Yes — always** | Provider API key, plain text | Authenticate LLM calls; missing → agent refuses to start |
 | `LLM_MODEL` | **Yes — always** | Model name, plain text (e.g. `gpt-4o-mini`) | Which model parses requests; no default |
-| `LLM_PROVIDER` | No — default `openai` | `openai` \| `openai_compatible` | LLM API dialect (Responses API vs chat-completions JSON mode) |
-| `LLM_BASE_URL` | **Only when** `LLM_PROVIDER=openai_compatible` | Base URL of your endpoint | Endpoint for compatible providers; not used by `openai` |
+| `LLM_PROVIDER` | No — default `openai` | `openai` \| `openai_compatible` | Official OpenAI or compatible Chat Completions JSON mode |
+| `LLM_BASE_URL` | **Only when** `LLM_PROVIDER=openai_compatible` | Base URL of your endpoint | Official `https://api.openai.com/v1` for `openai`; provider URL for compatible APIs |
 | `LLM_TIMEOUT` | No — default `60` | Positive number, digits only (seconds) | Per-request LLM timeout |
 | `LLM_MAX_OUTPUT_TOKENS` | No — default `2000` | Positive integer, digits only | Cap on LLM output tokens |
 | `BSRN_USERNAME` | Only for BSRN downloads | String | BSRN credentials; missing → download fails |
@@ -47,8 +47,8 @@ model name.
 |---|---|---|
 | `LLM_API_KEY` | *(none)* | Required. Missing → `LLMConfigurationError`. |
 | `LLM_MODEL` | *(none)* | Required. Any model name your provider accepts; nothing is hardcoded. |
-| `LLM_PROVIDER` | `openai` | Either `openai` (OpenAI Responses API + structured outputs) or `openai_compatible` (chat completions, JSON mode). |
-| `LLM_BASE_URL` | *(none)* | Optional for `openai`; **required** for `openai_compatible`. |
+| `LLM_PROVIDER` | `openai` | Either `openai` (official OpenAI Chat Completions) or `openai_compatible` (for example, DeepSeek official API); both use JSON mode and local schema validation. |
+| `LLM_BASE_URL` | *(none)* | For `openai`, leave empty or use `https://api.openai.com/v1`; **required** for `openai_compatible`. |
 | `LLM_TIMEOUT` | `60` | Request timeout in seconds; must be > 0. |
 | `LLM_MAX_OUTPUT_TOKENS` | `2000` | Output token cap; must be > 0. |
 
@@ -56,16 +56,18 @@ Example `.env` for OpenAI:
 
 ```dotenv
 LLM_API_KEY=sk-...
-LLM_MODEL=gpt-4o-mini
+LLM_PROVIDER=openai
+LLM_BASE_URL=https://api.openai.com/v1
+LLM_MODEL=gpt-5.4-mini
 ```
 
 Example for an OpenAI-compatible endpoint:
 
 ```dotenv
 LLM_PROVIDER=openai_compatible
-LLM_BASE_URL=https://your-endpoint/v1
-LLM_API_KEY=...
-LLM_MODEL=your-model-name
+LLM_BASE_URL=https://api.deepseek.com
+LLM_API_KEY=your-deepseek-api-key
+LLM_MODEL=deepseek-flash
 ```
 
 Install all runtime dependencies with

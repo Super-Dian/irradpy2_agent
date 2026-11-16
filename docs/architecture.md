@@ -64,10 +64,10 @@ schema.
 ### `llm/` — structured-output transport
 
 `LLMClient` (OpenAI SDK based). `SUPPORTED_PROVIDERS = {"openai",
-"openai_compatible"}`. For `openai` it uses the Responses API
-(`client.responses.parse` with `text_format=response_model`); for
-`openai_compatible` providers it uses chat completions in JSON mode with
-three attempts and a code-fence stripping fallback. Configuration errors
+"openai_compatible"}`. Both providers use Chat Completions in JSON mode with local Pydantic schema
+validation, three attempts, and a code-fence stripping fallback. `openai` targets
+the official OpenAI endpoint and uses `max_completion_tokens`; compatible
+providers such as DeepSeek use `max_tokens`. Configuration errors
 raise `LLMConfigurationError`, request failures `LLMRequestError`.
 
 ### `catalogs/` — static capability metadata

@@ -71,6 +71,8 @@ What this installs:
 | `python-dotenv>=1.0,<2` | Loads the `.env` configuration file |
 | `openai>=1.66,<3` | LLM transport (OpenAI and compatible providers) |
 | `pandas>=2.0,<4`, `numpy>=1.24,<3` | Data handling (also used inside generated scripts) |
+| `netCDF4`, `xarray`, `cdsapi` | Required by the gridded-download modules imported at startup |
+| `statsmodels` | ARIMA forecasting |
 
 Plotting support inside `irradpy2` may pull in `matplotlib` transitively —
 no extra step is needed.
@@ -85,23 +87,24 @@ python -m pip check
 The first line must print `ok`; the second must report no broken
 requirements.
 
-Optional — only meaningful for the default `LLM_PROVIDER=openai`, which
-uses the Responses API:
+After configuring `.env`, check the actual API without downloading data:
 
 ```bash
-python -c "from openai import OpenAI; c=OpenAI(api_key='x'); assert hasattr(c.responses,'parse'); print('ok')"
+python check_api.py
 ```
 
 ## Configure the environment
 
-Create a file named `.env` in the project root. `python-dotenv` reads it at
+Keep the supplied `.env`, or copy `.env.example` to `.env` in the project root. `python-dotenv` reads it at
 import time; no operating-system environment variables are required.
 
 Minimal content:
 
 ```dotenv
-LLM_API_KEY=sk-...
-LLM_MODEL=gpt-...            # any model name your provider accepts
+LLM_PROVIDER=openai_compatible
+LLM_BASE_URL=https://api.deepseek.com
+LLM_API_KEY=your-deepseek-api-key
+LLM_MODEL=deepseek-flash
 ```
 
 These two are mandatory — the agent refuses to start without them. Optional
