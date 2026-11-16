@@ -119,3 +119,14 @@ automatic MERRA-2 downloads also requires MERRA-2 credentials.
 
 The output-path defaults normally need no changes. Keep `.env` private;
 use `.env.example` as the shareable template.
+
+## Documentation
+
+Module and function documentation lives in the source docstrings. Use
+Python's `help()` to inspect any agent module or function:
+
+```python
+from agents import Irradpy2Agent
+
+help(Irradpy2Agent)
+```
