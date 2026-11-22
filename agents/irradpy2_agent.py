@@ -71,13 +71,19 @@ class Irradpy2Agent:
                 return result
 
         if (workflow.clear_sky is not None or workflow.csd is not None or workflow.forecast is not None or workflow.separation is not None) and not self.data_agent.sources:
+            if workflow.downloads and not workflow.use_previous_data:
+                result["status"] = "failed"
+                result["message"] = "The downloads were saved. The requested analysis needs a point CSV; download point data or supply a CSV."
+                return result
             try:
                 self.data_agent.add_latest_download()
             except Exception as exc:
-                return self._failed(str(exc))
+                result["status"] = "failed"
+                result["message"] = str(exc)
+                return result
 
         try:
-            clear_request, csd_request, forecast_request, separation_request = self._apply_shared_analysis_period(workflow, workflow.clear_sky, workflow.csd, workflow.forecast, workflow.separation)
+            clear_request, csd_request, separation_request = self._apply_shared_analysis_period(workflow)
         except Exception as exc:
             return self._failed(str(exc))
 
@@ -89,6 +95,7 @@ class Irradpy2Agent:
                 result["message"] = str(exc)
                 return result
 
+        forecast_request = workflow.forecast
         combined_forecast_separation = workflow.forecast_feeds_separation()
         handled_stages: set[str] = set()
 
@@ -162,11 +169,13 @@ class Irradpy2Agent:
             return output
 
         try:
-            self.data_agent.add_download(download_result)
+            analysis_input_added = self.data_agent.add_download(download_result)
         except Exception as exc:
             return {"status": "failed", "message": f"Download succeeded, but the data could not be added to the current workflow: {exc}"}
 
         self.last_download_paths.extend(path for path in download_result.output_paths if path not in self.last_download_paths)
+        if not analysis_input_added:
+            return output
 
         try:
             location = self._resolve_missing_location(download_result.source, text)
@@ -209,13 +218,19 @@ class Irradpy2Agent:
         selected = dates[(len(dates) - 1) // 2].isoformat()
         return selected, selected
 
-    def _apply_shared_analysis_period(self, workflow: MasterWorkflowRequest, clear_request: Any, csd_request: Any, forecast_request: Any, separation_request: Any) -> tuple[Any, Any, Any, Any]:
-        """Apply a shared period only to the stages named by the parser."""
+    def _apply_shared_analysis_period(self, workflow: MasterWorkflowRequest) -> tuple[Any, Any, Any]:
+        """Apply a shared period to the requested observation-based stages."""
+        clear_request, csd_request, separation_request = workflow.clear_sky, workflow.csd, workflow.separation
+        scoped_stages = set(workflow.analysis_stages or workflow.ordered_applications())
+        if workflow.forecast_feeds_separation():
+            scoped_stages.discard("separation")
+
+        if not scoped_stages.intersection({"clear_sky", "csd", "separation"}):
+            return clear_request, csd_request, separation_request
+
         start, end = self._resolve_shared_analysis_period(workflow)
         if not start or not end:
-            return clear_request, csd_request, forecast_request, separation_request
-
-        scoped_stages = set(workflow.analysis_stages or workflow.ordered_applications())
+            return clear_request, csd_request, separation_request
 
         if "clear_sky" in scoped_stages and clear_request is not None and not (clear_request.start or clear_request.end):
             clear_request = clear_request.model_copy(update={"start": start, "end": end})
@@ -223,13 +238,10 @@ class Irradpy2Agent:
         if "csd" in scoped_stages and csd_request is not None and not (csd_request.start or csd_request.end):
             csd_request = csd_request.model_copy(update={"start": start, "end": end})
 
-        if "forecast" in scoped_stages and forecast_request is not None and not (forecast_request.start or forecast_request.end):
-            forecast_request = forecast_request.model_copy(update={"start": start, "end": end})
-
         if "separation" in scoped_stages and separation_request is not None and not (separation_request.start or separation_request.end):
             separation_request = separation_request.model_copy(update={"start": start, "end": end})
 
-        return clear_request, csd_request, forecast_request, separation_request
+        return clear_request, csd_request, separation_request
 
     def _run_clear_sky(self, request: Any, workflow: MasterWorkflowRequest) -> dict[str, Any]:
         """Generate clear-sky code from an already-parsed request."""
@@ -296,37 +308,63 @@ class Irradpy2Agent:
         return {"status": "success", "message": "CSD code generated successfully.", "models": request.models, "clear_sky_models": prerequisite_models, "reference_models": reference_models, "clear_sky_plot": clear_sky_plot, "csd_plot": csd_plot, "start": start, "end": end, "required_downloads": {}, "required_clear_sky": [], "code_path": None, "code": code}
 
     def _run_forecast(self, request: Any, workflow: MasterWorkflowRequest) -> dict[str, Any]:
-        """Generate GHI forecasting code from an already-parsed request."""
+        """Generate a future forecast from the selected historical series."""
         plot = True if request.plot is None else request.plot
+
         try:
-            code = self.forecast_agent.generate_code(models=request.models, all_models=request.all_models, controls=request.controls(), forecast_minutes=request.forecast_minutes, plot=plot, evaluate=request.evaluate, metrics=request.metrics, start=request.start, end=request.end, preferred_sources=workflow.preferred_sources)
+            code = self.forecast_agent.generate_code(
+                models=request.models, all_models=request.all_models, controls=request.controls(),
+                forecast_minutes=request.forecast_minutes, plot=plot, components=request.components,
+                as_of=request.as_of, preferred_sources=workflow.preferred_sources,
+            )
         except Exception as exc:
-            suggestions = {}
-            try: suggestions = self.forecast_agent.required_downloads(models=request.models, all_models=request.all_models, controls=request.controls(), forecast_minutes=request.forecast_minutes, preferred_sources=workflow.preferred_sources)
-            except Exception: pass
-            return {"status": "needs_input" if suggestions else "failed", "message": str(exc), "models": request.models, "required_downloads": suggestions, "code_path": None, "code": None}
-        return {"status": "success", "message": "Forecast code generated successfully.", "models": request.models, "forecast_minutes": request.forecast_minutes, "plot": plot, "evaluate": request.evaluate, "metrics": request.metrics, "start": request.start, "end": request.end, "required_downloads": {}, "code_path": None, "code": code}
+            return {"status": "failed", "message": str(exc), "models": request.models, "code": None}
+
+        return {
+            "status": "success", "message": "Forecast code generated successfully.", "models": request.models,
+            "components": request.components or ["ghi"], "forecast_minutes": request.forecast_minutes,
+            "horizon": request.horizon, "as_of": request.as_of, "plot": plot, "code_path": None, "code": code,
+        }
 
     def _run_forecast_separation(self, forecast_request: Any, separation_request: Any, workflow: MasterWorkflowRequest) -> dict[str, Any]:
-        """Generate one script that forecasts GHI and feeds observed/predicted GHI into separation models."""
-        forecast_plot = True if forecast_request.plot is None else forecast_request.plot; separation_plot = True if separation_request.plot is None else separation_request.plot
+        """Generate one script for prediction and separation on the future grid."""
+        forecast_plot = True if forecast_request.plot is None else forecast_request.plot
+        separation_plot = True if separation_request.plot is None else separation_request.plot
+
         try:
-            code = self.forecast_agent.generate_with_separation(self.separation_agent, forecast_models=forecast_request.models, forecast_all_models=forecast_request.all_models, forecast_controls=forecast_request.controls(), forecast_minutes=forecast_request.forecast_minutes, separation_models=separation_request.models, separation_all_models=separation_request.all_models, separation_resolution_minutes=separation_request.resolution_minutes, separation_ghi_source=separation_request.ghi_source, forecast_plot=forecast_plot, separation_plot=separation_plot, forecast_evaluate=forecast_request.evaluate, forecast_metrics=forecast_request.metrics, evaluate=separation_request.evaluate, metrics=separation_request.metrics, forecast_start=forecast_request.start, forecast_end=forecast_request.end, separation_start=separation_request.start, separation_end=separation_request.end, preferred_sources=workflow.preferred_sources)
+            code = self.forecast_agent.generate_with_separation(
+                self.separation_agent, forecast_models=forecast_request.models,
+                forecast_all_models=forecast_request.all_models, forecast_controls=forecast_request.controls(),
+                forecast_minutes=forecast_request.forecast_minutes, components=forecast_request.components,
+                as_of=forecast_request.as_of, separation_models=separation_request.models,
+                separation_all_models=separation_request.all_models,
+                separation_resolution_minutes=separation_request.resolution_minutes,
+                separation_ghi_source=separation_request.ghi_source, forecast_plot=forecast_plot,
+                separation_plot=separation_plot, separation_start=separation_request.start,
+                separation_end=separation_request.end, preferred_sources=workflow.preferred_sources,
+            )
         except Exception as exc:
-            suggestions = {}
-            try:
-                f = self.forecast_agent.required_downloads(models=forecast_request.models, all_models=forecast_request.all_models, controls=forecast_request.controls(), forecast_minutes=forecast_request.forecast_minutes, preferred_sources=workflow.preferred_sources)
-                s = self.separation_agent.required_downloads(models=separation_request.models, all_models=separation_request.all_models, resolution_minutes=separation_request.resolution_minutes, preferred_sources=workflow.preferred_sources)
-                for source, variables in [*f.items(), *s.items()]:
-                    suggestions.setdefault(source, [])
-                    for variable in variables:
-                        if variable not in suggestions[source]: suggestions[source].append(variable)
-            except Exception: pass
-            failed = {"status": "needs_input" if suggestions else "failed", "message": str(exc), "required_downloads": suggestions, "code_path": None, "code": None}
-            return {"status": failed["status"], "message": failed["message"], "forecast": {**failed, "models": forecast_request.models}, "separation": {**failed, "models": separation_request.models}}
-        forecast_result = {"status": "success", "message": "Forecast code generated in the combined workflow.", "models": forecast_request.models, "forecast_minutes": forecast_request.forecast_minutes, "plot": forecast_plot, "evaluate": forecast_request.evaluate, "metrics": forecast_request.metrics, "start": forecast_request.start, "end": forecast_request.end, "required_downloads": {}, "code_path": None, "code": code, "code_block_name": "forecast_separation", "combined_with_separation": True}
-        separation_result = {"status": "success", "message": "Separation code generated in the combined workflow.", "models": separation_request.models, "ghi_source": separation_request.ghi_source, "resolution_minutes": separation_request.resolution_minutes, "plot": separation_plot, "evaluate": separation_request.evaluate, "metrics": separation_request.metrics, "start": separation_request.start, "end": separation_request.end, "required_downloads": {}, "code_path": None, "code": code, "code_block_name": "forecast_separation", "combined_with_forecast": True}
-        return {"status": "success", "message": "Forecast and separation code generated successfully.", "forecast": forecast_result, "separation": separation_result}
+            failed = {"status": "failed", "message": str(exc), "code_path": None, "code": None}
+            return {"status": "failed", "message": str(exc), "forecast": failed, "separation": failed}
+
+        forecast_result = {
+            "status": "success", "message": "Forecast code generated in the combined workflow.",
+            "models": forecast_request.models, "components": list(dict.fromkeys(["ghi", *forecast_request.components])),
+            "forecast_minutes": forecast_request.forecast_minutes, "horizon": forecast_request.horizon,
+            "as_of": forecast_request.as_of, "plot": forecast_plot, "code_path": None, "code": code,
+            "code_block_name": "forecast_separation", "combined_with_separation": True,
+        }
+        separation_result = {
+            "status": "success", "message": "Separation code generated on the forecast time grid.",
+            "models": separation_request.models, "ghi_source": separation_request.ghi_source,
+            "resolution_minutes": separation_request.resolution_minutes, "plot": separation_plot,
+            "start": separation_request.start, "end": separation_request.end, "code_path": None, "code": code,
+            "code_block_name": "forecast_separation", "combined_with_forecast": True,
+        }
+        return {
+            "status": "success", "message": "Forecast and separation code generated successfully.",
+            "forecast": forecast_result, "separation": separation_result,
+        }
 
     def _run_separation(self, request: Any, workflow: MasterWorkflowRequest) -> dict[str, Any]:
         """Generate irradiance separation code from an already-parsed request."""
@@ -428,12 +466,30 @@ class Irradpy2Agent:
         if separation_request is not None:
             selected = self.separation_agent.available_models() if separation_request.all_models else separation_request.models
             models = [self.separation_agent.resolve_model_name(model) for model in selected]
-            suggestions = self.separation_agent.required_downloads(models, resolution_minutes=separation_request.resolution_minutes, preferred_sources=preferred)
-            downloaded.extend(self._download_from_suggestions(workflow, suggestions, separation_request.start, separation_request.end))
+            if workflow.forecast_feeds_separation():
+                if self.forecast_agent.uses_pressure(models):
+                    request = workflow.forecast
+                    prepared = self.forecast_agent.prepare(
+                        models=request.models, all_models=request.all_models, controls=request.controls(),
+                        forecast_minutes=request.forecast_minutes, preferred_sources=preferred,
+                        components=request.components, as_of=request.as_of, require_ghi=True,
+                    )
+                    start, end = self.separation_agent._normalize_period(separation_request.start, separation_request.end)
+                    targets = self.forecast_agent.separation_times(prepared, start, end)
+                    if self.forecast_agent.pressure_input(targets, preferred.get("pressure")) is None:
+                        padding = pd.Timedelta(hours=1)
+                        utc_start = (targets.min() - padding).date().isoformat()
+                        utc_end = (targets.max() + padding).date().isoformat()
+                        downloaded.extend(self._download_from_suggestions(
+                            workflow, {"merra2": ["pressure"]}, utc_start, utc_end, utc_dates=True,
+                        ))
+            else:
+                suggestions = self.separation_agent.required_downloads(models, resolution_minutes=separation_request.resolution_minutes, preferred_sources=preferred)
+                downloaded.extend(self._download_from_suggestions(workflow, suggestions, separation_request.start, separation_request.end))
 
         return list(dict.fromkeys(downloaded))
 
-    def _download_from_suggestions(self, workflow: MasterWorkflowRequest, suggestions: dict[str, list[str]], start: str | None, end: str | None) -> list[str]:
+    def _download_from_suggestions(self, workflow: MasterWorkflowRequest, suggestions: dict[str, list[str]], start: str | None, end: str | None, *, utc_dates: bool = False) -> list[str]:
         """Choose and execute an allowed auxiliary download."""
         if not suggestions:
             return []
@@ -454,9 +510,9 @@ class Irradpy2Agent:
         if source != "merra2":
             raise ValueError(f"Automatic auxiliary downloading is not yet implemented for {source!r}.")
 
-        return self._download_merra2_auxiliary(workflow, start, end, suggestions.get(source, []))
+        return self._download_merra2_auxiliary(workflow, start, end, suggestions.get(source, []), utc_dates=utc_dates)
 
-    def _download_merra2_auxiliary(self, workflow: MasterWorkflowRequest, start: str | None, end: str | None, required_variables: list[str] | None = None) -> list[str]:
+    def _download_merra2_auxiliary(self, workflow: MasterWorkflowRequest, start: str | None, end: str | None, required_variables: list[str] | None = None, *, utc_dates: bool = False) -> list[str]:
         """Download the default MERRA-2 point bundle."""
         reference_source, site, reference = self._reference_identity()
 
@@ -477,9 +533,9 @@ class Irradpy2Agent:
         if not start or not end:
             raise ValueError("A date range is required for the auxiliary MERRA-2 download.")
 
-        utc_start, utc_end = self.data_agent.utc_period(reference_source, start, end)
+        utc_start, utc_end = (start, end) if utc_dates else self.data_agent.utc_period(reference_source, start, end)
 
-        if self._source_covers_period("merra2", utc_start, utc_end, required_variables):
+        if not utc_dates and self._source_covers_period("merra2", utc_start, utc_end, required_variables):
             return []
 
         if workflow.shared_output_dir:
@@ -493,6 +549,8 @@ class Irradpy2Agent:
         save_path = output_dir / f"merra2_{self._slug(site or 'point')}_{self._date_token(utc_start)}_{self._date_token(utc_end)}.csv"
 
         request = {"source": "merra2", "mode": "point", "start": utc_start, "end": utc_end, "lat": float(lat), "lon": float(lon), "save_path": str(save_path), "quiet": True, "map_variables": True}
+        if utc_dates:
+            request.update({"collection_names": ["slv"], "variables": ["PS"]})
 
         result = self.download_agent.run(request)
 

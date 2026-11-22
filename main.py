@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
+import sys
 
 from agents import Irradpy2Agent
+from core.exceptions import LLMConfigurationError
 
 
 def print_result(result: dict, show_code: bool = False) -> None:
@@ -33,19 +36,52 @@ def print_result(result: dict, show_code: bool = False) -> None:
             print(code)
 
 
+def run_request(
+    agent: Irradpy2Agent, text: str, *, show_code: bool = False, generate_only: bool = False
+) -> int:
+    """Process one request and run its generated analysis script by default."""
+    result = agent.run_text(text)
+    print_result(result, show_code=show_code)
+    if result["status"] != "success":
+        return 1
+
+    code_path = result.get("code_path")
+    if generate_only or not code_path:
+        return 0
+
+    print(f"Running workflow: {code_path}", flush=True)
+    try:
+        subprocess.run([sys.executable, code_path], check=True)
+    except subprocess.CalledProcessError as exc:
+        print(f"Workflow execution failed (exit code {exc.returncode}).", file=sys.stderr)
+        return max(1, exc.returncode)
+    except OSError as exc:
+        print(f"Could not start the workflow: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nWorkflow execution interrupted.", file=sys.stderr)
+        return 130
+    return 0
+
+
 def main() -> int:
     """Run one request or start an interactive natural-language session."""
     parser = argparse.ArgumentParser(description="Natural-language interface for irradpy2_agent.")
     parser.add_argument("--text", help="Run one natural-language request and exit.")
     parser.add_argument("--show-code", action="store_true", help="Print generated application code.")
+    parser.add_argument("--generate-only", action="store_true", help="Save analysis scripts without running them.")
     args = parser.parse_args()
 
-    agent = Irradpy2Agent()
+    try:
+        agent = Irradpy2Agent()
+    except LLMConfigurationError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+
+    options = {"show_code": args.show_code, "generate_only": args.generate_only}
 
     if args.text:
-        result = agent.run_text(args.text)
-        print_result(result, show_code=args.show_code)
-        return 0 if result["status"] == "success" else 1
+        return run_request(agent, args.text, **options)
 
     print("irradpy2_agent")
     print("Type exit or quit to stop.")
@@ -64,8 +100,7 @@ def main() -> int:
         if text.lower() in {"exit", "quit"}:
             break
 
-        result = agent.run_text(text)
-        print_result(result, show_code=args.show_code)
+        run_request(agent, text, **options)
         print()
 
     return 0

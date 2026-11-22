@@ -13,6 +13,7 @@ DownloadSource = Literal["bsrn", "midc", "solrad", "srml", "surfrad", "merra2", 
 DownloadMode = Literal["point", "area"]
 ApplicationStage = Literal["clear_sky", "csd", "separation", "forecast"]
 SeparationGHISource = Literal["observed", "forecast", "both"]
+IrradianceComponent = Literal["ghi", "dni", "dhi"]
 
 DEFAULT_APPLICATION_ORDER: tuple[ApplicationStage, ...] = ("clear_sky", "csd", "separation", "forecast")
 
@@ -87,20 +88,17 @@ class MasterCSDDraft(BaseModel):
 
 
 class MasterForecastDraft(BaseModel):
-    """GHI forecasting application requested in the workflow."""
+    """Forecast available irradiance components as independent series."""
 
     model_config = ConfigDict(extra="forbid")
 
     models: list[str] = Field(default_factory=list)
     all_models: bool = False
-    start: str | None = None
-    end: str | None = None
+    components: list[IrradianceComponent] = Field(default_factory=list)
+    as_of: str | None = None
     plot: bool | None = None
-    evaluate: bool | None = None
-    metrics: list[str] = Field(default_factory=list)
     forecast_minutes: float | None = Field(default=None, gt=0)
     horizon: int | None = Field(default=None, gt=0)
-    test_ratio: float | None = Field(default=None, gt=0, lt=1)
     order: list[int] | None = None
     seq_len: int | None = Field(default=None, gt=0)
     epochs: int | None = Field(default=None, gt=0)
@@ -111,13 +109,15 @@ class MasterForecastDraft(BaseModel):
     nhead: int | None = Field(default=None, gt=0)
     num_layers: int | None = Field(default=None, gt=0)
 
-    @field_validator("metrics", mode="before")
+    @field_validator("components", mode="before")
     @classmethod
-    def clean_metrics(cls, value):
-        return [] if value is None else value
+    def normalize_components(cls, value):
+        if value is None:
+            return []
+        return [str(item).strip().lower() for item in value] if isinstance(value, list) else value
 
     def controls(self) -> dict:
-        names = ("horizon", "test_ratio", "order", "seq_len", "epochs", "batch_size", "lr", "hidden", "d_model", "nhead", "num_layers")
+        names = ("horizon", "order", "seq_len", "epochs", "batch_size", "lr", "hidden", "d_model", "nhead", "num_layers")
         return {name: getattr(self, name) for name in names if getattr(self, name) is not None}
 
 

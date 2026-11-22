@@ -10,7 +10,7 @@ from dotenv import load_dotenv
 
 
 BASE_DIR: Final[Path] = Path(__file__).resolve().parent
-SUPPORTED_IRRADPY2_VERSION: Final[str] = "1.1.0"
+SUPPORTED_IRRADPY2_VERSION: Final[str] = "1.2.1"
 
 load_dotenv(BASE_DIR / ".env")
 
@@ -27,12 +27,12 @@ WORKSPACE_FILE: Final[Path] = resolve_path(os.getenv("IRRADPY_AGENT_WORKSPACE_FI
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 WORKSPACE_FILE.parent.mkdir(parents=True, exist_ok=True)
 
-LLM_PROVIDER: Final[str] = os.getenv("LLM_PROVIDER", "openai").strip().lower()
+LLM_PROVIDER: Final[str] = os.getenv("LLM_PROVIDER", "").strip().lower() or "openai"
 LLM_API_KEY: Final[str] = os.getenv("LLM_API_KEY", "").strip()
 LLM_BASE_URL: Final[str | None] = os.getenv("LLM_BASE_URL", "").strip() or None
 LLM_MODEL: Final[str] = os.getenv("LLM_MODEL", "").strip()
-LLM_TIMEOUT: Final[float] = float(os.getenv("LLM_TIMEOUT", "60"))
-LLM_MAX_OUTPUT_TOKENS: Final[int] = int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "2000"))
+LLM_TIMEOUT: Final[float] = float(os.getenv("LLM_TIMEOUT", "").strip() or "60")
+LLM_MAX_OUTPUT_TOKENS: Final[int] = int(os.getenv("LLM_MAX_OUTPUT_TOKENS", "").strip() or "2000")
 
 
 def _remove_empty(values: dict[str, str | None]) -> dict[str, str]:

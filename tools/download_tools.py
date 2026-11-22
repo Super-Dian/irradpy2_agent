@@ -1,8 +1,8 @@
-"""Deterministic wrappers around irradpy2 1.1.0 download functions."""
+"""Deterministic wrappers around irradpy2 download functions."""
 
 from __future__ import annotations
 
-from datetime import date
+import json
 from pathlib import Path
 from typing import Any
 
@@ -120,6 +120,18 @@ def _metadata_dict(value: Any) -> dict[str, Any]:
     return dict(value) if isinstance(value, dict) else {}
 
 
+def _region_result(request, tool_name, paths, metadata_path, metadata):
+    output_paths = [resolve_path(path) for path in paths]
+    if len(output_paths) != 1:
+        raise DownloadVerificationError(f"{request.source.upper()} area download must return one data file; found {len(output_paths)}.")
+    _verify_file(output_paths[0])
+
+    sidecar = _optional_result_path(metadata_path)
+    if sidecar is not None:
+        _verify_file(sidecar)
+    return _success(request, tool_name, output_paths, sidecar, metadata=_metadata_dict(metadata))
+
+
 def _success(
     request: DownloadRequest,
     tool_name: str,
@@ -221,6 +233,9 @@ def download_merra2_tool(request: DownloadRequest) -> DownloadResult:
         "username": credentials["username"],
         "password": credentials["password"],
         "map_variables": request.map_variables,
+        "convert_units": bool(extra_arguments.get("convert_units", True)),
+        "start": request.start,
+        "end": request.end,
     }
 
     if request.variables:
@@ -240,8 +255,6 @@ def download_merra2_tool(request: DownloadRequest) -> DownloadResult:
 
         data, metadata = download_merra2(
             **common_arguments,
-            start=request.start,
-            end=request.end,
             lat=request.lat,
             lon=request.lon,
             save_path=str(path),
@@ -249,45 +262,30 @@ def download_merra2_tool(request: DownloadRequest) -> DownloadResult:
         )
 
         _verify_file(path)
-        return _success(request, "download_merra2", [path], rows=len(data), metadata=_metadata_dict(metadata))
+        metadata_path = path.with_name(f"{path.stem}_metadata.json")
+        _verify_file(metadata_path)
+        return _success(request, "download_merra2", [path], metadata_path, len(data), _metadata_dict(metadata))
 
-    start_date = date.fromisoformat(request.start)
-    end_date = date.fromisoformat(request.end)
     output_dir = _resolve_output_dir(request)
 
     returned_dir = download_merra2(
         **common_arguments,
-        initial_year=start_date.year,
-        final_year=end_date.year,
-        initial_month=start_date.month,
-        final_month=end_date.month,
-        initial_day=start_date.day,
-        final_day=end_date.day,
         lat_1=request.lat_1,
         lon_1=request.lon_1,
         lat_2=request.lat_2,
         lon_2=request.lon_2,
         output_dir=str(output_dir),
-        merge_timelapse=extra_arguments.get("merge_timelapse", "none"),
+        merge_timelapse=extra_arguments.get("merge_timelapse", "all"),
         thread_num=int(extra_arguments.get("thread_num", 1)),
     )
 
-    actual_dir = resolve_path(returned_dir) if returned_dir else output_dir
-
-    output_paths = sorted(
-        path.resolve()
-        for path in actual_dir.rglob("*")
-        if path.is_file() and path.stat().st_size > 0 and path.suffix.lower() in {".nc", ".nc4"}
-    )
-
-    if not output_paths:
-        raise DownloadVerificationError(f"No MERRA-2 NetCDF files were found in {actual_dir}.")
-
-    return _success(
-        request,
-        "download_merra2",
-        output_paths,
-        metadata={"download_directory": str(actual_dir)},
+    actual_dir = resolve_path(returned_dir)
+    metadata_path = actual_dir / "merra2_metadata.json"
+    _verify_file(metadata_path)
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8-sig"))
+    metadata["download_directory"] = str(actual_dir)
+    return _region_result(
+        request, "download_merra2", [actual_dir / "merra2.nc"], metadata_path, metadata,
     )
 
 
@@ -340,22 +338,11 @@ def download_era5_tool(request: DownloadRequest) -> DownloadResult:
         lon_2=request.lon_2,
         output_dir=str(output_dir),
         file_prefix=extra_arguments.get("file_prefix"),
+        map_variables=request.map_variables,
+        convert_units=bool(extra_arguments.get("convert_units", True)),
     )
 
-    output_paths = [resolve_path(path) for path in getattr(result, "grib_paths", [])]
-    metadata_path = _optional_result_path(getattr(result, "metadata_path", None))
-
-    if not output_paths:
-        raise DownloadVerificationError("ERA5 area download did not return any GRIB files.")
-
-    for output_path in output_paths:
-        _verify_file(output_path)
-
-    if metadata_path is not None:
-        _verify_file(metadata_path)
-
-    metadata = _metadata_dict(getattr(result, "metadata", None))
-    return _success(request, "download_era5", output_paths, metadata_path, metadata=metadata)
+    return _region_result(request, "download_era5", result.output_paths, result.metadata_path, result.metadata)
 
 
 def download_cams_tool(request: DownloadRequest) -> DownloadResult:
@@ -365,6 +352,8 @@ def download_cams_tool(request: DownloadRequest) -> DownloadResult:
     common_arguments: dict[str, Any] = {
         "mode": request.mode,
         "quiet": request.quiet,
+        "map_variables": request.map_variables,
+        "convert_units": bool(extra_arguments.get("convert_units", True)),
         **get_source_credentials("cams"),
     }
 
@@ -384,13 +373,12 @@ def download_cams_tool(request: DownloadRequest) -> DownloadResult:
             lat=request.lat,
             lon=request.lon,
             save_path=str(path),
-            file_format=file_format,
+            file_format="netcdf" if file_format == "nc" else file_format,
             sky_type=extra_arguments.get("sky_type", "observed_cloud"),
             time_step=extra_arguments.get("time_step", "1min"),
             time_ref=extra_arguments.get("time_ref", "UT"),
             altitude=extra_arguments.get("altitude"),
             parse_csv=bool(extra_arguments.get("parse_csv", True)),
-            map_variables=request.map_variables,
         )
 
         output_path = resolve_path(getattr(result, "data_path", path))
@@ -421,19 +409,7 @@ def download_cams_tool(request: DownloadRequest) -> DownloadResult:
         sky_type=extra_arguments.get("sky_type", "observed_cloud"),
         output_dir=str(output_dir),
         file_prefix=extra_arguments.get("file_prefix"),
+        version=extra_arguments.get("version"),
     )
 
-    output_paths = [resolve_path(path) for path in getattr(result, "netcdf_paths", [])]
-    metadata_path = _optional_result_path(getattr(result, "metadata_path", None))
-
-    if not output_paths:
-        raise DownloadVerificationError("CAMS area download did not return any NetCDF files.")
-
-    for output_path in output_paths:
-        _verify_file(output_path)
-
-    if metadata_path is not None:
-        _verify_file(metadata_path)
-
-    metadata = _metadata_dict(getattr(result, "metadata", None))
-    return _success(request, "download_cams", output_paths, metadata_path, metadata=metadata)
+    return _region_result(request, "download_cams", result.netcdf_paths, result.metadata_path, result.metadata)

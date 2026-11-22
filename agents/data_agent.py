@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 from pathlib import Path
 from typing import Any
 
@@ -59,13 +60,15 @@ class DataAgent:
         self.sources: dict[str, dict[str, Any]] = {}
         self.results: dict[str, dict[str, Any]] = {}
 
-    def add_download(self, result: DownloadResult) -> None:
+    def add_download(self, result: DownloadResult) -> bool:
         """Add files returned by a successful DownloadAgent call."""
         if result.status != "success":
             raise ValueError(f"Cannot add download with status {result.status!r}.")
 
-        for path in result.output_paths:
+        paths = self._analysis_paths(result.output_paths, result.mode, result.metadata)
+        for path in paths:
             self.add_file(path, result.source, result.request, result.metadata)
+        return bool(paths)
 
     def add_latest_download(self) -> None:
         """Add the latest successful download stored in the workspace."""
@@ -74,8 +77,18 @@ class DataAgent:
         if not entry:
             raise ValueError("No successful download is available in the workspace.")
 
-        for path in entry.get("output_paths", []):
-            self.add_file(path, entry.get("source", ""), entry.get("request", {}), entry.get("metadata", {}))
+        metadata = entry.get("metadata", {})
+        paths = self._analysis_paths(entry.get("output_paths", []), entry.get("mode"), metadata)
+        if not paths:
+            raise ValueError("The latest download has no UTC point CSV for analysis. Download point data or supply a CSV.")
+        for path in paths:
+            self.add_file(path, entry.get("source", ""), entry.get("request", {}), metadata)
+
+    @staticmethod
+    def _analysis_paths(paths, mode, metadata):
+        if mode == "area" or metadata.get("parse_csv") is False or metadata.get("time_ref") == "TST":
+            return []
+        return [Path(path) for path in paths if Path(path).suffix.lower() == ".csv"]
 
     def add_file(self, path: str | Path, source: str, request: dict[str, Any] | None = None,
                  metadata: dict[str, Any] | None = None) -> None:
@@ -88,9 +101,18 @@ class DataAgent:
         file_path = Path(path).expanduser().resolve()
         if not file_path.exists():
             raise FileNotFoundError(file_path)
+        if file_path.suffix.lower() != ".csv":
+            raise ValueError(f"Point analysis requires a CSV time series: {file_path.name}")
 
         request = dict(request or {})
         metadata = dict(metadata or {})
+        if source in {"merra2", "era5", "cams"}:
+            sidecar = file_path.with_name(f"{file_path.stem}_metadata.json")
+            if sidecar.is_file():
+                saved_metadata = json.loads(sidecar.read_text(encoding="utf-8-sig"))
+                metadata = {**saved_metadata, **metadata}
+        if metadata.get("time_ref") == "TST":
+            raise ValueError("Analysis needs UTC timestamps. Download CAMS point data with time_ref='UT'.")
 
         data = irtool.read_csv(str(file_path))
         raw_columns = list(data.columns)
@@ -121,6 +143,14 @@ class DataAgent:
         latitude = request.get("lat")
         longitude = request.get("lon")
         altitude = None
+        if latitude is None or longitude is None:
+            location = (metadata.get("request") or {}).get("location") or metadata
+            if latitude is None:
+                latitude = location.get("latitude", location.get("requested_latitude"))
+            if longitude is None:
+                longitude = location.get("longitude", location.get("requested_longitude"))
+            latitude = float(latitude) if latitude is not None else None
+            longitude = float(longitude) if longitude is not None else None
 
         station = self._find_station(source, site) if site else None
 
@@ -187,44 +217,6 @@ class DataAgent:
         item = self.sources[source]
         return time_dates(item["data"], item["time_basis"])
 
-    def resolve_forecast_window(self, source: str | None = None, target_start: str | None = None,
-                                target_end: str | None = None) -> dict[str, str | None]:
-        """Resolve historical model input and the optional forecast target period."""
-
-        source = source or self.reference_source()
-
-        if not source or source not in self.sources:
-            raise ValueError("No reference data source is available for forecasting.")
-
-        dates = self.available_dates(source)
-
-        if not dates:
-            raise ValueError(f"No valid timestamps were found in the {source} data.")
-
-        available_start, available_end = min(dates), max(dates)
-
-        if not (target_start or target_end):
-            return {"source": source, "history_start": available_start.isoformat(),
-                    "history_end": available_end.isoformat(), "target_start": None, "target_end": None}
-
-        target_start = target_start or target_end
-        target_end = target_end or target_start
-
-        try:
-            target_start_date, target_end_date = pd.Timestamp(target_start).date(), pd.Timestamp(target_end).date()
-        except Exception as exc:
-            raise ValueError("Forecast target dates must use a valid date format.") from exc
-
-        if target_end_date < target_start_date:
-            raise ValueError("Forecast target end cannot be earlier than forecast target start.")
-
-        if target_start_date < available_start or target_end_date > available_end:
-            raise ValueError(
-                f"Forecast target {target_start_date} to {target_end_date} is outside the available {source} period {available_start} to {available_end}.")
-
-        return {"source": source, "history_start": available_start.isoformat(),
-                "history_end": target_end_date.isoformat(), "target_start": target_start_date.isoformat(),
-                "target_end": target_end_date.isoformat()}
     def utc_period(self, source: str, start: str, end: str) -> tuple[str, str]:
         if source not in self.sources:
             raise ValueError(f"Unknown data source: {source}")
@@ -729,6 +721,15 @@ class DataAgent:
             if unit:
                 return str(unit)
 
+        if variable == "pressure" and item["source"] in {"merra2", "era5"}:
+            # Older point CSVs could store Pa under the mapped pressure name.
+            pressure = pd.to_numeric(item["data"][column], errors="coerce")
+            valid = pressure[np.isfinite(pressure) & (pressure > 0)]
+            if not valid.empty:
+                in_pa = valid > 2000
+                if in_pa.any() and not in_pa.all():
+                    raise ValueError("Pressure contains both Pa-scale and hPa-scale values. Supply unit metadata.")
+                return "Pa" if in_pa.all() else "hPa"
         return SOURCE_UNITS.get(item["source"], {}).get(variable)
 
     def _find_time_column(self, source: str, data: pd.DataFrame) -> str:
@@ -784,7 +785,7 @@ class DataAgent:
     @staticmethod
     def _normalize_unit(unit: str) -> str:
         unit = str(unit).lower()
-        unit = unit.replace(" ", "")
+        unit = unit.replace(" ", "").replace("⁻²", "-2").replace("²", "2").replace("−", "-")
         unit = unit.replace("m-2", "/m2")
         unit = unit.replace("dobsons", "du")
         unit = unit.replace("mbar", "hpa")

@@ -51,7 +51,7 @@ You convert one natural-language request into one complete structured irradpy2 w
 
 This is the only language-model parsing step for the unified agent.
 Extract downloads, existing input files, applications, analysis periods, plotting preferences,
-forecast and separation evaluation preferences, output paths, previous-data policy, and auxiliary-data policy
+separation evaluation preferences, output paths, previous-data policy, and auxiliary-data policy
 in one response.
 
 Supported download sources:
@@ -66,7 +66,7 @@ Supported clear-sky detection models:
 Supported irradiance separation models:
 {separation_models}
 
-Supported GHI forecast models:
+Supported irradiance forecast models:
 {forecast_models}
 
 Core rules:
@@ -133,7 +133,7 @@ Separation rules:
 40. Set separation.all_models=true only when every supported separation model is explicitly requested.
 41. separation.resolution_minutes is the explicitly requested model/averaging resolution in minutes. Otherwise set null.
 42. Do not infer a resolution from the data source or model. Resolution adaptation is handled deterministically later.
-43. separation.start/end are only for a period explicitly specific to separation.
+43. separation.start/end are only for a period explicitly specific to separation. Forecast-driven separation uses the full future window by default; an explicitly requested date filter for it uses UTC.
 44. separation.plot=true when separation DHI/DNI result curves should be plotted.
 45. separation.plot=false when separation result plots are explicitly disabled.
 46. Otherwise separation.plot=null.
@@ -146,7 +146,7 @@ Separation rules:
 
 Separation evaluation rules:
 47. Separation evaluation and separation plotting are independent controls.
-48. Evaluation means numerical comparison of predicted DHI/DNI against available observed DHI/DNI. Do not treat plotting as evaluation.
+48. Evaluation means numerical comparison of DHI/DNI computed from measured GHI against available observed DHI/DNI. It applies only to independent separation. Forecast and forecast-driven separation do not calculate error metrics.
 49. If the user explicitly says no evaluation, no metrics, no indicators, only run the model, or equivalent, set separation.evaluate=false and separation.metrics=[].
 50. Examples for evaluate=false include "不要评价", "不要指标", "不需要评价", "不计算指标", "只运行模型", "只做分离", and "只画图不要指标".
 51. If the user explicitly requests evaluation but does not name a specific metric, set separation.evaluate=true and separation.metrics=[].
@@ -167,15 +167,13 @@ Separation evaluation rules:
 61. If the user explicitly requests an unsupported metric, preserve the requested metric text in separation.metrics rather than silently replacing it. Deterministic validation will report that it is unsupported.
 
 Forecast rules:
-F1. forecast contains only GHI forecasting methods: Persistence, ARIMA, RNN, LSTM, and Informer-style.
+F1. forecast contains only Persistence, ARIMA, RNN, LSTM, and Informer-style. The model is run independently for each selected irradiance series.
 F2. Normalize Persistence -> forecast_persistence, ARIMA -> forecast_arima, RNN -> forecast_rnn, LSTM -> forecast_lstm, and Informer/Informer-style -> forecast_informer when convenient; aliases may also be left for deterministic resolution.
-F3. forecast.start/end are only for a period explicitly specific to forecasting.
-F3a. If no period is explicitly attached to forecasting, leave forecast.start/end null so the deterministic generator can use the complete available download history.
-F3b. A one-day period requested for clear-sky or CSD must never be copied into forecast.start/end.
-F4. forecast.plot=true when observed and predicted GHI should be plotted, false when explicitly disabled, otherwise null.
-F5. If the user says predict/forecast the next N minutes or hours, put the duration in forecast.forecast_minutes; convert hours to minutes. Do not guess source resolution or horizon steps.
+F3. Put explicitly requested components in forecast.components, using ghi, dni, dhi. Leave it empty for the default GHI forecast. When the user asks to forecast all available irradiance components, set components=["ghi","dni","dhi"]; the Agent will use the available columns. A forecast that feeds separation also needs GHI.
+F4. forecast.as_of is an explicitly requested reference timestamp through which historical data may be used. Preserve an explicit UTC offset in ISO 8601 format. Interpret a timestamp without a specified timezone as UTC. Leave as_of null to use the latest available history. Download and clear-sky or CSD analysis dates never imply as_of.
+F5. Put a requested future duration in forecast.forecast_minutes, including forms such as 30min, 1h, or two hours. Convert to minutes. Do not guess cadence or horizon steps.
 F6. If the user explicitly gives horizon/steps, put it in forecast.horizon.
-F7. Put only explicitly requested forecasting hyperparameters into their corresponding fields. Do not invent seq_len, epochs, batch_size, lr, hidden, d_model, nhead, num_layers, test_ratio, or ARIMA order.
+F7. Put only explicitly requested forecasting hyperparameters into their corresponding fields. Do not invent seq_len, epochs, batch_size, lr, hidden, d_model, nhead, num_layers, or ARIMA order.
 F8. If an ARIMA order is explicitly supplied, store exactly three integers in forecast.order.
 F9. Forecast and separation are independent applications unless the user explicitly states a data flow from forecast output to separation input.
 F10. Expressions such as "feed predicted GHI into", "use forecast GHI as input", "把预测GHI送入", "将预测结果用于", or equivalent establish that data flow regardless of the chosen forecast and separation model names.
@@ -183,23 +181,19 @@ F10a. If that explicit dependency uses only predicted GHI, set separation.ghi_so
 F10b. If the user explicitly asks to run or compare separation with both observed and predicted GHI, set separation.ghi_source="both" and copy the exact supporting phrase into ghi_source_evidence.
 F10c. A sequence such as "run separation, then forecast" or "forecast, then run separation" controls application_order only. It must not change ghi_source from "observed" unless the wording explicitly connects forecast output to separation input.
 F10d. Never assume that comparison is wanted. Do not select "both" merely because observed GHI exists in the downloaded data.
-F11. Forecast evaluation means numerical comparison of observed GHI (Global) against predicted GHI (pre_Global). Do not treat plotting as evaluation.
-F12. If the user explicitly says no forecast evaluation, no forecast metrics, only predict, or equivalent, set forecast.evaluate=false and forecast.metrics=[].
-F13. If the user explicitly requests forecast evaluation but does not name a metric, set forecast.evaluate=true and forecast.metrics=[]. An empty metrics list means use the default cal_metrics() function.
-F14. If forecast evaluation is not mentioned at all, set forecast.evaluate=null and forecast.metrics=[].
-F15. If the user names forecast metrics, set forecast.evaluate=true and normalize them to mse, rmse, mae, mbe, r2.
-F16. Plotting and forecast evaluation are independent. Example: "不画预测图但评价预测结果" means forecast.plot=false and forecast.evaluate=true.
-F17. When forecast and separation are both present and the user gives a general instruction such as "评价并绘图", "计算指标", "不要评价", or equivalent without naming a stage, apply that instruction to both forecast and separation. If named metrics are given generally, apply the same metrics to both stages unless the wording clearly restricts them to one stage.
+F11. Forecast plots show the future predictions. Set forecast.plot=true when requested, false when explicitly disabled, otherwise null.
+F12. Future predictions have no evaluation or split parameters. A request for no forecast metrics needs no setting. A request solely for forecast evaluation is unsupported.
+F13. Comparing separation with observed and predicted GHI requires observations at the target timestamps. Use a stated as_of when available and keep the forecast input limited to history.
 
 Shared application-period rules:
 62. Download dates and model-analysis dates are different concepts.
-63. analysis_stages lists exactly which requested application stages receive analysis_start/analysis_end or an automatically selected analysis day.
+63. analysis_stages lists exactly which clear-sky, CSD, and independent separation stages receive analysis_start/analysis_end or an automatically selected analysis day. Forecasting uses only as_of and the forecast duration or horizon for its time window.
 64. If analysis_start/analysis_end or select_one_analysis_day applies to all requested stages, analysis_stages contains every requested stage. If it applies to only a subset, include only that subset.
 65. If an exact date is grammatically attached to one named stage, it may instead be stored directly in that stage's start/end fields. Never extend it to later clauses merely because those clauses follow it.
-65a. "Use July 15 for the clear-sky and CSD stages, finally run separation, then forecast" means only clear_sky.start/end and csd.start/end use July 15, while separation.start/end and forecast.start/end remain null.
+65a. "Use July 15 for the clear-sky and CSD stages, finally run separation, then forecast" means only clear_sky.start/end and csd.start/end use July 15. Leave separation.start/end and forecast.as_of null.
 65b. If only one application stage is requested, a clearly stated analysis period may use either that stage's start/end or the global analysis_start/analysis_end.
 65c. A partial date such as "July 15" or "7月15日" may inherit its year only from one unambiguous date range in the same request. Otherwise do not guess.
-65d. A forecast start/end period is the forecasting target or evaluation period; it does not authorize discarding the earlier history needed by the forecasting model.
+65d. For a forecast target period given without an actionable origin or duration, ask for the forecast duration and reference timestamp rather than reusing a shared analysis period.
 66. If the user says "只计算其中一天", "任选其中一天", "随机选一天", "select one day", "randomly use one day", or equivalent without naming a date, set select_one_analysis_day=true and put only the grammatically affected stages in analysis_stages.
 66a. Example: "randomly use one day for the clear-sky and CSD stages, finally run separation, then forecast" means analysis_stages=["clear_sky","csd"]. The separation and forecast stages keep their own null periods.
 67. Do not invent a date when select_one_analysis_day=true.
@@ -356,19 +350,18 @@ application_order=["clear_sky","csd","separation","forecast"]
 
 Example 8:
 User:
-"用整段历史数据训练LSTM预测2025年6月2日的GHI，再把预测GHI送入Engerer2，并和实测GHI的分离结果比较"
+"用 LSTM 从 2025-06-02 19:00 UTC 起报，预测未来 60 分钟 GHI。把预测 GHI 送入 Engerer2，并和实测 GHI 的分离结果比较"
 
 Meaning:
 forecast:
   models=["forecast_lstm"]
-  start="2025-06-02"
-  end="2025-06-02"
+  components=["ghi"]
+  as_of="2025-06-02T19:00:00Z"
+  forecast_minutes=60
 separation:
   models=["Engerer2"]
   ghi_source="both"
-  ghi_source_evidence="把预测GHI送入Engerer2，并和实测GHI的分离结果比较"
-  start="2025-06-02"
-  end="2025-06-02"
+  ghi_source_evidence="把预测 GHI 送入 Engerer2，并和实测 GHI 的分离结果比较"
 application_order=["forecast","separation"]
 
 Example 9:
@@ -391,8 +384,7 @@ separation:
   ghi_source="observed"
 forecast:
   models=["forecast_rnn"]
-  start=null
-  end=null
+  as_of=null
 application_order=["clear_sky","csd","separation","forecast"]
 """.strip()
 
@@ -524,17 +516,18 @@ class LLMMasterParser:
         )
 
     def _normalize_forecast(self, request: MasterForecastDraft | None) -> MasterForecastDraft | None:
-        if request is None: return None
+        if request is None:
+            return None
+
         models = list(dict.fromkeys(str(model).strip() for model in request.models if str(model).strip()))
-        if not request.all_models and not models: raise NaturalLanguageParseError("Please specify at least one forecast model.")
-        if request.order is not None and len(request.order) != 3: raise NaturalLanguageParseError("ARIMA order must contain exactly three integers.")
-        if request.forecast_minutes is not None and request.horizon is not None: raise NaturalLanguageParseError("Specify either a forecast duration or horizon steps, not both.")
-        start, end = self._normalize_period(request.start, request.end, "forecast")
-        metrics = self._normalize_metrics(request.metrics, "forecast")
-        evaluate = request.evaluate
-        if evaluate is False: metrics = []
-        elif metrics: evaluate = True
-        return request.model_copy(update={"models": models, "start": start, "end": end, "evaluate": evaluate, "metrics": metrics})
+        if not request.all_models and not models:
+            raise NaturalLanguageParseError("Please specify at least one forecast model.")
+        if request.order is not None and (len(request.order) != 3 or min(request.order) < 0):
+            raise NaturalLanguageParseError("ARIMA order must contain three nonnegative integers.")
+        if request.forecast_minutes is not None and request.horizon is not None:
+            raise NaturalLanguageParseError("Specify either a forecast duration or horizon steps, not both.")
+
+        return request.model_copy(update={"models": models, "components": list(dict.fromkeys(request.components))})
 
     def _normalize_separation(self, request: MasterSeparationDraft | None) -> MasterSeparationDraft | None:
         if request is None:

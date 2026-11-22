@@ -1,4 +1,4 @@
-"""Download capability catalog for irradpy2 1.1.0."""
+"""Download capability catalog for irradpy2."""
 
 from __future__ import annotations
 
@@ -91,10 +91,10 @@ DOWNLOAD_CATALOG: dict[str, dict[str, Any]] = {
             "area": ["variables", "output_dir", "map_variables"],
         },
         "allowed_extra_arguments_by_mode": {
-            "point": ["timeout"],
-            "area": ["merge_timelapse", "thread_num"],
+            "point": ["timeout", "convert_units"],
+            "area": ["merge_timelapse", "thread_num", "convert_units"],
         },
-        "description": "MERRA-2 point time series or regional NetCDF data.",
+        "description": "MERRA-2 point CSV or one regional NetCDF with separate time axes when needed.",
     },
     "era5": {
         "display_name": "ERA5",
@@ -109,13 +109,13 @@ DOWNLOAD_CATALOG: dict[str, dict[str, Any]] = {
         },
         "optional_parameters_by_mode": {
             "point": ["variables", "save_path", "quiet", "map_variables"],
-            "area": ["variables", "output_dir", "quiet"],
+            "area": ["variables", "output_dir", "quiet", "map_variables"],
         },
         "allowed_extra_arguments_by_mode": {
             "point": ["convert_units"],
-            "area": ["file_prefix"],
+            "area": ["file_prefix", "convert_units"],
         },
-        "description": "ERA5 point time series or regional GRIB data.",
+        "description": "ERA5 point CSV or one regional NetCDF (GRIB in native format).",
     },
     "cams": {
         "display_name": "CAMS",
@@ -130,17 +130,17 @@ DOWNLOAD_CATALOG: dict[str, dict[str, Any]] = {
         },
         "optional_parameters_by_mode": {
             "point": ["save_path", "quiet", "map_variables"],
-            "area": ["variables", "output_dir", "quiet"],
+            "area": ["variables", "output_dir", "quiet", "map_variables"],
         },
         "allowed_extra_arguments_by_mode": {
-            "point": ["file_format", "sky_type", "time_step", "time_ref", "altitude", "parse_csv"],
-            "area": ["sky_type", "file_prefix"],
+            "point": ["file_format", "sky_type", "time_step", "time_ref", "altitude", "parse_csv", "convert_units"],
+            "area": ["sky_type", "file_prefix", "version", "convert_units"],
         },
         "temporal_behavior_by_mode": {
             "point": "date_range",
             "area": "monthly_download_managed_by_irradpy2",
         },
-        "description": "CAMS point time series or monthly regional NetCDF data.",
+        "description": "CAMS point time series or one regional NetCDF for the requested dates.",
     },
 }
 

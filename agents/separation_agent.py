@@ -74,7 +74,7 @@ class SeparationAgent:
 
         raise ValueError(f"Unknown separation model: {requested}")
 
-    def prepare(self, models: list[str] | None = None, all_models: bool = False, resolution_minutes: float | None = None, preferred_sources: dict[str, str] | None = None) -> dict[str, Any]:
+    def prepare(self, models: list[str] | None = None, all_models: bool = False, resolution_minutes: float | None = None, preferred_sources: dict[str, str] | None = None, *, source_resolution: float | None = None) -> dict[str, Any]:
         self._ensure_data()
         selected = self.available_models() if all_models else list(models or [])
 
@@ -94,7 +94,8 @@ class SeparationAgent:
         skipped = []
 
         reference_source = self.data_agent.reference_source()
-        source_resolution = self.data_agent.sources.get(reference_source, {}).get("frequency_minutes") if reference_source else None
+        if source_resolution is None:
+            source_resolution = self.data_agent.sources.get(reference_source, {}).get("frequency_minutes")
 
         for model in resolved:
             plan = self.data_agent.plan_model("separation", model, preferred_sources=preferred_sources)
