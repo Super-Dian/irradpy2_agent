@@ -15,7 +15,7 @@ from agents.data_agent import DataAgent
 from agents.download_agent import DownloadAgent
 from agents.forecast_agent import ForecastAgent
 from agents.separation_agent import SeparationAgent
-from catalogs.data_catalog import GROUND_PRIORITY
+from catalogs.data_catalog import GROUND_PRIORITY, MERRA2_PRESSURE_SOURCE
 from config import OUTPUT_DIR
 from parsers.llm_master_parser import LLMMasterParser
 from parsers.llm_station_resolver import LLMStationResolver
@@ -513,7 +513,7 @@ class Irradpy2Agent:
         return self._download_merra2_auxiliary(workflow, start, end, suggestions.get(source, []), utc_dates=utc_dates)
 
     def _download_merra2_auxiliary(self, workflow: MasterWorkflowRequest, start: str | None, end: str | None, required_variables: list[str] | None = None, *, utc_dates: bool = False) -> list[str]:
-        """Download the default MERRA-2 point bundle."""
+        """Download the auxiliary MERRA-2 inputs without replacing the reference source."""
         reference_source, site, reference = self._reference_identity()
 
         if not reference:
@@ -552,12 +552,21 @@ class Irradpy2Agent:
         if utc_dates:
             request.update({"collection_names": ["slv"], "variables": ["PS"]})
 
-        result = self.download_agent.run(request)
+        result = self.download_agent.run(request, record=False)
 
         if result.status != "success":
             raise ValueError(f"Automatic MERRA-2 download failed: {result.message or result.error}")
 
-        self.data_agent.add_download(result)
+        if utc_dates:
+            # Pressure-only files are registered under their own source key so
+            # they cannot replace the reference MERRA-2 time series.
+            paths = self.data_agent._analysis_paths(result.output_paths, result.mode, result.metadata)
+            if not paths:
+                raise ValueError("The auxiliary MERRA-2 pressure download produced no analysable CSV.")
+            for path in paths:
+                self.data_agent.add_file(path, MERRA2_PRESSURE_SOURCE, result.request, result.metadata)
+        else:
+            self.data_agent.add_download(result)
         self.last_download_paths.extend(path for path in result.output_paths if path not in self.last_download_paths)
 
         return list(result.output_paths)

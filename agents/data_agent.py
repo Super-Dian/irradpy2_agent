@@ -22,6 +22,7 @@ from catalogs.data_catalog import (
     DERIVED_VARIABLES,
     GROUND_PRIORITY,
     GROUND_SOURCES,
+    MERRA2_PRESSURE_SOURCE,
     MODEL_TARGET_UNITS,
     PARAMETER_ALIASES,
     PRESSURE_PRIORITY,
@@ -106,7 +107,7 @@ class DataAgent:
 
         request = dict(request or {})
         metadata = dict(metadata or {})
-        if source in {"merra2", "era5", "cams"}:
+        if source in {"merra2", "era5", "cams", MERRA2_PRESSURE_SOURCE}:
             sidecar = file_path.with_name(f"{file_path.stem}_metadata.json")
             if sidecar.is_file():
                 saved_metadata = json.loads(sidecar.read_text(encoding="utf-8-sig"))
@@ -721,7 +722,7 @@ class DataAgent:
             if unit:
                 return str(unit)
 
-        if variable == "pressure" and item["source"] in {"merra2", "era5"}:
+        if variable == "pressure" and item["source"] in {"merra2", "era5", MERRA2_PRESSURE_SOURCE}:
             # Older point CSVs could store Pa under the mapped pressure name.
             pressure = pd.to_numeric(item["data"][column], errors="coerce")
             valid = pressure[np.isfinite(pressure) & (pressure > 0)]
