@@ -2,6 +2,10 @@
 
 TIME_COLUMNS = ["UTC", "UTC_time", "UTC_Time", "Timestamp", "datetime", "date", "time"]
 
+# Auxiliary MERRA-2 pressure downloads are stored separately so they cannot
+# replace the reference MERRA-2 time series that supplies GHI and history.
+MERRA2_PRESSURE_SOURCE = "merra2_pressure"
+
 SOURCE_COLUMNS = {
     "bsrn": {
         "datetime": ["UTC_time", "UTC"],
@@ -67,6 +71,11 @@ SOURCE_COLUMNS = {
         "cloud_fraction": ["cloud_fraction"],
         "cloud_optical_thickness": ["cloud_optical_thickness"],
         "aod_scattering": ["aod_scattering"],
+    },
+
+    MERRA2_PRESSURE_SOURCE: {
+        "datetime": ["UTC_time", "UTC", "time"],
+        "pressure": ["pressure", "PS"],
     },
 
     "era5": {
@@ -135,6 +144,10 @@ SOURCE_UNITS = {
         "ozone": "DU",
     },
 
+    MERRA2_PRESSURE_SOURCE: {
+        "pressure": "hPa",
+    },
+
     "era5": {
         "ghi": "W/m2",
         "pressure": "hPa",
@@ -186,6 +199,7 @@ PRESSURE_PRIORITY = [
     "bsrn",
     "surfrad",
     "merra2",
+    MERRA2_PRESSURE_SOURCE,
     "era5",
     "midc",
     "cams",

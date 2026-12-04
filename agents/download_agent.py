@@ -57,8 +57,12 @@ class DownloadAgent:
         return self.code_generator.generate(prepared_request)
 
 
-    def run(self, request: DownloadRequest | dict[str, Any]) -> DownloadResult:
-        """Validate and execute a structured download request."""
+    def run(self, request: DownloadRequest | dict[str, Any], *, record: bool = True) -> DownloadResult:
+        """Validate and execute a structured download request.
+
+        Callers whose results should not become the workspace's latest
+        download can pass ``record=False``.
+        """
         raw_request = request.model_dump(mode="json") if isinstance(request, DownloadRequest) else dict(request)
         source_hint = str(raw_request.get("source", "unknown")).strip().lower() or "unknown"
 
@@ -88,7 +92,7 @@ class DownloadAgent:
         tool_name = get_download_spec(prepared_request.source)["tool_name"]
         result = self.executor.execute(tool_name, prepared_request)
 
-        if result.status == "success":
+        if record and result.status == "success":
             try:
                 self.workspace.record_download(result)
             except WorkspaceError as exc:
